@@ -1,18 +1,18 @@
 import { TimeEntry } from '../types/employee';
 
-// Google Apps Script Web App URL from environment variables
-const GOOGLE_SCRIPT_URL = import.meta.env.VITE_GOOGLE_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbxblAGQJDJxGpOnnEt7DZ-3RuDMExLqrf-vRJb9hY_4_9xW6pwCrEUkEIDWCBPHKvtHxA/exec';
+// The URL for your deployed Google Apps Script.
+// Make sure this is the correct, most recently deployed URL.
+const GOOGLE_SCRIPT_URL = import.meta.env.VITE_GOOGLE_SCRIPT_URL || 'https://script.google.com/macros/s/AKfycbx_m57q7I1pHcSLuMT9MeEHIkiEPLDf0zwzQttPFri9VFFCAKLuzLqsqKqCedxIb7pF6Q/exec';
 
 export class GoogleSheetsService {
   private static instance: GoogleSheetsService;
-  
+
   public static getInstance(): GoogleSheetsService {
     if (!GoogleSheetsService.instance) {
       GoogleSheetsService.instance = new GoogleSheetsService();
     }
     return GoogleSheetsService.instance;
   }
-
   async recordLogin(entry: TimeEntry): Promise<{ success: boolean; rowId?: number; error?: string }> {
     try {
       const response = await fetch(GOOGLE_SCRIPT_URL, {
@@ -26,23 +26,18 @@ export class GoogleSheetsService {
           data: entry
         })
       });
-
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorData = await response.json().catch(() => ({ error: `HTTP error! status: ${response.status}` }));
+        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
       }
-
-      const result = await response.json();
-      return result;
-    } catch (error) {
+      return await response.json();
+    } catch (error: any) {
       console.error('Error recording login:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Failed to record login' 
-      };
+      return { success: false, error: error.message || 'Failed to record login' };
     }
   }
 
-  async recordLogout(employeeId: string, logoutTime: string, workingHours: string): Promise<{ success: boolean; error?: string }> {
+  async recordLogout(employeeId: string): Promise<{ success: boolean; error?: string; workingHours?: string; }> {
     try {
       const response = await fetch(GOOGLE_SCRIPT_URL, {
         method: 'POST',
@@ -52,26 +47,17 @@ export class GoogleSheetsService {
         },
         body: JSON.stringify({
           action: 'logout',
-          data: {
-            employeeId,
-            logoutTime,
-            workingHours
-          }
+          data: { employeeId }
         })
       });
-
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorData = await response.json().catch(() => ({ error: `HTTP error! status: ${response.status}` }));
+        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
       }
-
-      const result = await response.json();
-      return result;
-    } catch (error) {
+      return await response.json();
+    } catch (error: any) {
       console.error('Error recording logout:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Failed to record logout' 
-      };
+      return { success: false, error: error.message || 'Failed to record logout' };
     }
   }
 
@@ -81,19 +67,14 @@ export class GoogleSheetsService {
         method: 'GET',
         mode: 'cors',
       });
-
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorData = await response.json().catch(() => ({ error: `HTTP error! status: ${response.status}` }));
+        throw new Error(errorData.error || `HTTP error! status: ${response.status}`);
       }
-
-      const result = await response.json();
-      return result;
-    } catch (error) {
+      return await response.json();
+    } catch (error: any) {
       console.error('Error checking login status:', error);
-      return { 
-        isLoggedIn: false, 
-        error: error instanceof Error ? error.message : 'Failed to check status' 
-      };
+      return { isLoggedIn: false, error: error.message || 'Failed to check status' };
     }
   }
 }

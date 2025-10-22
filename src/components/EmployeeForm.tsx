@@ -1,19 +1,15 @@
 import React, { useState, useCallback } from 'react';
-import { User, Clock, LogIn, LogOut, AlertCircle, CheckCircle } from 'lucide-react';
-import { Employee, LoginState, FormErrors, TimeEntry } from '../types/employee';
-import { formatTime, formatDate, calculateWorkingHours, getCurrentDateTime } from '../utils/timeUtils';
-import { GoogleSheetsService } from '../services/googleSheets';
+import { User, Clock, LogIn, LogOut, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { Employee, FormErrors, TimeEntry } from '../types/employee';
+import { getCurrentDateTime } from '../utils/timeUtils';
+
 
 const EmployeeForm: React.FC = () => {
   const [employee, setEmployee] = useState<Employee>({ name: '', id: '' });
-  const [loginState, setLoginState] = useState<LoginState>({
-    isLoggedIn: false,
-    currentEmployee: null,
-    loginTime: null
-  });
   const [errors, setErrors] = useState<FormErrors>({});
   const [isLoading, setIsLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
+  const [lastAction, setLastAction] = useState<'login' | 'logout' | null>(null);
 
   const googleSheetsService = GoogleSheetsService.getInstance();
 
@@ -53,12 +49,8 @@ const EmployeeForm: React.FC = () => {
       return;
     }
 
-    if (loginState.isLoggedIn) {
-      setErrors({ general: 'Employee is already logged in. Please logout first.' });
-      return;
-    }
-
     setIsLoading(true);
+    setLastAction('login');
 
     try {
       // Check if employee is already logged in (server-side check)
@@ -66,12 +58,14 @@ const EmployeeForm: React.FC = () => {
       
       if (statusCheck.error) {
         setErrors({ general: `Status check failed: ${statusCheck.error}` });
+        setLastAction(null);
         setIsLoading(false);
         return;
       }
 
       if (statusCheck.isLoggedIn) {
         setErrors({ general: 'Employee is already logged in from another session. Please logout first.' });
+        setLastAction(null);
         setIsLoading(false);
         return;
       }
@@ -79,20 +73,13 @@ const EmployeeForm: React.FC = () => {
       const now = getCurrentDateTime();
       const timeEntry: TimeEntry = {
         employeeName: employee.name.trim(),
-        employeeId: employee.id.trim(),
-        loginTime: formatTime(now),
-        loginDate: formatDate(now)
+        employeeId: employee.id.trim()
       };
 
       const result = await googleSheetsService.recordLogin(timeEntry);
 
       if (result.success) {
-        setLoginState({
-          isLoggedIn: true,
-          currentEmployee: { ...employee },
-          loginTime: now
-        });
-        setSuccessMessage(`Welcome ${employee.name}! Login recorded at ${formatTime(now)}`);
+        setSuccessMessage(`Welcome ${employee.name}! Login recorded successfully.`);
         setEmployee({ name: '', id: '' });
       } else {
         setErrors({ general: result.error || 'Failed to record login. Please try again.' });
@@ -101,38 +88,27 @@ const EmployeeForm: React.FC = () => {
       setErrors({ general: 'Network error. Please check your connection and try again.' });
     } finally {
       setIsLoading(false);
+      setLastAction(null);
     }
   };
 
   const handleLogout = async () => {
     clearMessages();
 
-    if (!loginState.isLoggedIn || !loginState.currentEmployee || !loginState.loginTime) {
-      setErrors({ general: 'No active login session found. Please login first.' });
+    if (!validateForm()) {
       return;
     }
 
     setIsLoading(true);
+    setLastAction('logout');
 
     try {
-      const logoutTime = getCurrentDateTime();
-      const workingHours = calculateWorkingHours(loginState.loginTime, logoutTime);
-
-      const result = await googleSheetsService.recordLogout(
-        loginState.currentEmployee.id,
-        formatTime(logoutTime),
-        workingHours
-      );
+      const result = await googleSheetsService.recordLogout(employee.id.trim());
 
       if (result.success) {
-        setSuccessMessage(
-          `Goodbye ${loginState.currentEmployee.name}! You worked for ${workingHours} hours today.`
-        );
-        setLoginState({
-          isLoggedIn: false,
-          currentEmployee: null,
-          loginTime: null
-        });
+        const hours = result.workingHours ? parseFloat(result.workingHours).toFixed(2) : 'a while';
+        setSuccessMessage(`Goodbye ${employee.name}! You worked for ${hours} hours today.`);
+        setEmployee({ name: '', id: '' });
       } else {
         setErrors({ general: result.error || 'Failed to record logout. Please try again.' });
       }
@@ -140,6 +116,7 @@ const EmployeeForm: React.FC = () => {
       setErrors({ general: 'Network error. Please check your connection and try again.' });
     } finally {
       setIsLoading(false);
+      setLastAction(null);
     }
   };
 
@@ -155,9 +132,7 @@ const EmployeeForm: React.FC = () => {
             <h1 className="text-2xl font-bold text-gray-900 mb-2">
               Employee Time Tracker
             </h1>
-            <p className="text-gray-600">
-              {loginState.isLoggedIn ? 'Currently logged in' : 'Track your working hours'}
-            </p>
+            <p className="text-gray-600">Track your working hours</p>
           </div>
 
           {/* Success Message */}
@@ -176,31 +151,8 @@ const EmployeeForm: React.FC = () => {
             </div>
           )}
 
-          {/* Login Status */}
-          {loginState.isLoggedIn && loginState.currentEmployee && (
-            <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-              <div className="flex items-center space-x-3">
-                <User className="w-5 h-5 text-blue-500" />
-                <div>
-                  <p className="text-blue-900 font-medium">
-                    {loginState.currentEmployee.name}
-                  </p>
-                  <p className="text-blue-700 text-sm">
-                    ID: {loginState.currentEmployee.id}
-                  </p>
-                  {loginState.loginTime && (
-                    <p className="text-blue-600 text-sm">
-                      Logged in at {formatTime(loginState.loginTime)}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Form Fields - Only show when not logged in */}
-          {!loginState.isLoggedIn && (
-            <div className="space-y-6 mb-8">
+          {/* Form Fields */}
+          <div className="space-y-6 mb-8">
               <div>
                 <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
                   Employee Name
@@ -252,42 +204,34 @@ const EmployeeForm: React.FC = () => {
                   </p>
                 )}
               </div>
-            </div>
-          )}
+          </div>
 
           {/* Action Buttons */}
-          <div className="space-y-4">
-            {!loginState.isLoggedIn ? (
-              <button
-                onClick={handleLogin}
-                disabled={isLoading}
-                className="w-full bg-blue-500 hover:bg-blue-600 disabled:bg-blue-300 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center space-x-2"
-              >
-                {isLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <LogIn className="w-5 h-5" />
-                    <span>Login</span>
-                  </>
-                )}
-              </button>
-            ) : (
-              <button
-                onClick={handleLogout}
-                disabled={isLoading}
-                className="w-full bg-red-500 hover:bg-red-600 disabled:bg-red-300 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center space-x-2"
-              >
-                {isLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <LogOut className="w-5 h-5" />
-                    <span>Logout</span>
-                  </>
-                )}
-              </button>
-            )}
+          <div className="flex space-x-4">
+            <button
+              onClick={handleLogin}
+              disabled={isLoading}
+              className="w-full bg-blue-500 hover:bg-blue-600 disabled:bg-blue-300 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center space-x-2"
+            >
+              {isLoading && lastAction === 'login' ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <LogIn className="w-5 h-5" />
+              )}
+              <span>Login</span>
+            </button>
+            <button
+              onClick={handleLogout}
+              disabled={isLoading}
+              className="w-full bg-red-500 hover:bg-red-600 disabled:bg-red-300 text-white font-semibold py-3 px-4 rounded-lg transition-colors duration-200 flex items-center justify-center space-x-2"
+            >
+              {isLoading && lastAction === 'logout' ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <LogOut className="w-5 h-5" />
+              )}
+              <span>Logout</span>
+            </button>
           </div>
 
           {/* Footer */}
